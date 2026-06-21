@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments (not used now, but ignore if you create one later)
+.venv/
+venv/
+env/
+
+# Camera calibration output you may generate
+*.yaml
+!example_calibration.yaml
+
+# Recorded video / screenshots (Phase 4)
+*.mp4
+*.avi
+output*.png
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

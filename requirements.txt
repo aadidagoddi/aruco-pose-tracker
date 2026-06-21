@@ -1,0 +1,13 @@
+# Core dependencies for aruco-pose-tracker
+#
+# opencv-contrib-python (NOT plain opencv-python) — the ArUco module lives in
+# the "contrib" extra modules, so you need this package specifically.
+opencv-contrib-python>=4.5
+
+# NumPy — all of OpenCV's image/array data is NumPy arrays, and we use it for
+# the pose math in later phases.
+numpy>=1.20
+
+# matplotlib — only used starting in Phase 3 for the 3D scene plot. Listed now
+# so the environment is complete, but Phase 1 does not import it.
+matplotlib>=3.5

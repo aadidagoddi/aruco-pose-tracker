@@ -1,14 +1,16 @@
 """aruco-pose-tracker — entry point.
 
-PHASE 1: open the webcam, detect ArUco markers in every frame, and draw their
-outlines + IDs on the live video. No pose estimation or 3D scene yet — those
-arrive in later phases.
+PHASE 1: open the webcam and detect ArUco markers (outlines + IDs).
+PHASE 2: estimate each marker's 3D pose and draw an X/Y/Z axis on it, plus its
+distance from the camera. The 3D scene view is still Phase 3.
 
 Run it:
 
-    py -3.14 main.py                 # default webcam (index 0), 4X4_50 markers
-    py -3.14 main.py --camera 1      # use the second camera
-    py -3.14 main.py --dict 5X5_50   # use a different marker dictionary
+    py -3.14 main.py                          # default webcam, approx calibration
+    py -3.14 main.py --camera 1               # use the second camera
+    py -3.14 main.py --dict 5X5_50            # different marker dictionary
+    py -3.14 main.py --marker-size 0.05       # real marker side length in METERS
+    py -3.14 main.py --calibration cal.yaml   # use a proper calibration file
 
 Press 'q' or ESC in the video window to quit.
 
@@ -24,13 +26,18 @@ import time
 
 import cv2
 
-from src.camera import Camera
+from src.camera import (
+    Camera,
+    default_camera_matrix,
+    load_calibration,
+)
 from src.detection import ArucoDetector
+from src.pose import estimate_pose, draw_axes
 
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="ArUco pose tracker — Phase 1 (detection only)."
+        description="ArUco pose tracker — detect markers and estimate 3D pose."
     )
     parser.add_argument(
         "--camera", type=int, default=0,
@@ -40,16 +47,22 @@ def parse_args():
         "--dict", default="4X4_50", dest="dictionary",
         help="ArUco dictionary name (e.g. 4X4_50, 5X5_50). Default: 4X4_50.",
     )
-    # The following flags from the project spec belong to later phases. They are
-    # accepted-but-ignored placeholders so the CLI shape is stable; wiring comes
-    # in Phase 2 (--calibration) and Phase 4 (--record).
     parser.add_argument(
-        "--calibration", default=None,
-        help="(Phase 2) Path to a camera calibration YAML. Ignored in Phase 1.",
+        "--marker-size", type=float, default=0.05, dest="marker_size",
+        help="Physical marker side length in METERS (default 0.05 = 5cm). "
+             "Pose distances are reported in these units, so measure your "
+             "printed marker for accurate numbers.",
     )
     parser.add_argument(
+        "--calibration", default=None,
+        help="Path to a camera calibration YAML (from calibrate_camera.py). "
+             "If omitted, an approximate calibration is derived from the frame "
+             "size — poses are roughly right but distances may be off.",
+    )
+    # Deferred to Phase 4; accepted but ignored for now.
+    parser.add_argument(
         "--record", default=None,
-        help="(Phase 4) Path to save an output video. Ignored in Phase 1.",
+        help="(Phase 4) Path to save an output video. Ignored for now.",
     )
     return parser.parse_args()
 
@@ -57,9 +70,8 @@ def parse_args():
 def main():
     args = parse_args()
 
-    if args.calibration or args.record:
-        print("[note] --calibration/--record are not implemented yet "
-              "(Phase 2/4). Continuing with detection only.")
+    if args.record:
+        print("[note] --record is not implemented yet (Phase 4). Ignoring it.")
 
     detector = ArucoDetector(args.dictionary)
 
@@ -74,15 +86,50 @@ def main():
         print(f"[ok] Camera {args.camera} opened "
               f"({cam.width}x{cam.height}). Press 'q' or ESC to quit.")
 
+        # Decide which camera intrinsics to use. A real calibration file gives
+        # accurate distances; the approximate default lets you run immediately.
+        if args.calibration:
+            camera_matrix, dist_coeffs = load_calibration(args.calibration)
+            print(f"[ok] Loaded calibration from {args.calibration}.")
+        else:
+            camera_matrix, dist_coeffs = default_camera_matrix(
+                cam.width, cam.height
+            )
+            print("[note] Using APPROXIMATE calibration (no --calibration "
+                  "given). Pose shape is right; distances may be off.")
+
+        # Axis length to draw on each marker — half the marker size reads well.
+        axis_length = args.marker_size * 0.5
+
         while True:
             frame = cam.read()
             if frame is None:
                 print("[warn] Failed to read a frame; stopping.")
                 break
 
-            # --- the actual Phase 1 work ---
+            # --- Phase 1: detect markers ---
             corners, ids = detector.detect(frame)
             detector.draw(frame, corners, ids)
+
+            # --- Phase 2: estimate + draw pose for each marker ---
+            if ids is not None and len(corners) > 0:
+                poses = estimate_pose(
+                    corners, args.marker_size, camera_matrix, dist_coeffs
+                )
+                for marker_corners, (rvec, tvec) in zip(corners, poses):
+                    if rvec is None:
+                        continue
+                    draw_axes(frame, camera_matrix, dist_coeffs,
+                              rvec, tvec, axis_length)
+                    # Label the marker with its distance (z = depth in front of
+                    # the camera). Place the text near the marker's first corner.
+                    distance = float(tvec.ravel()[2])
+                    x, y = marker_corners.reshape(4, 2)[0]
+                    cv2.putText(
+                        frame, f"{distance:.2f}m",
+                        (int(x), int(y) - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2,
+                    )
 
             # --- on-screen overlay (FPS + which IDs are visible) ---
             now = time.time()
@@ -101,7 +148,7 @@ def main():
                 (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2,
             )
 
-            cv2.imshow("aruco-pose-tracker (Phase 1)", frame)
+            cv2.imshow("aruco-pose-tracker", frame)
 
             # waitKey(1) waits 1ms for a keypress AND is what actually lets the
             # window repaint — without a waitKey the window stays blank/frozen.

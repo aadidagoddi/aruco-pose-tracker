@@ -14,6 +14,67 @@ Key OpenCV concepts introduced here:
 """
 
 import cv2
+import numpy as np
+
+
+def default_camera_matrix(width: int, height: int):
+    """Build an *approximate* camera matrix when you have no calibration file.
+
+    Pose estimation needs the camera's intrinsics: focal length and where the
+    optical center sits on the sensor. A proper value comes from calibration
+    (see calibrate_camera.py), but to get pose working *right now* we guess:
+
+    * Focal length fx = fy ~= image width in pixels. This corresponds to a
+      ~53 degree horizontal field of view, typical-ish for a webcam.
+    * Principal point (cx, cy) = image center.
+    * Zero lens distortion.
+
+    Returns (camera_matrix 3x3, dist_coeffs 1x5), both float64 NumPy arrays.
+
+    The poses you get will be roughly right in shape/orientation but the
+    absolute distance can be off by tens of percent until you calibrate.
+    """
+    fx = fy = float(width)
+    cx = width / 2.0
+    cy = height / 2.0
+    camera_matrix = np.array(
+        [[fx, 0, cx],
+         [0, fy, cy],
+         [0, 0, 1]],
+        dtype=np.float64,
+    )
+    dist_coeffs = np.zeros((1, 5), dtype=np.float64)
+    return camera_matrix, dist_coeffs
+
+
+def save_calibration(path: str, camera_matrix, dist_coeffs):
+    """Write intrinsics to a YAML file using OpenCV's own FileStorage.
+
+    We use cv2.FileStorage (not PyYAML) so there's no extra dependency and the
+    format matches what other OpenCV tools expect.
+    """
+    fs = cv2.FileStorage(path, cv2.FILE_STORAGE_WRITE)
+    fs.write("camera_matrix", camera_matrix)
+    fs.write("dist_coeffs", dist_coeffs)
+    fs.release()
+
+
+def load_calibration(path: str):
+    """Read intrinsics previously written by save_calibration / calibrate_camera.
+
+    Returns (camera_matrix, dist_coeffs).
+    """
+    fs = cv2.FileStorage(path, cv2.FILE_STORAGE_READ)
+    if not fs.isOpened():
+        raise FileNotFoundError(f"Could not open calibration file: {path}")
+    camera_matrix = fs.getNode("camera_matrix").mat()
+    dist_coeffs = fs.getNode("dist_coeffs").mat()
+    fs.release()
+    if camera_matrix is None or dist_coeffs is None:
+        raise ValueError(
+            f"Calibration file {path} is missing 'camera_matrix' / 'dist_coeffs'."
+        )
+    return camera_matrix, dist_coeffs
 
 
 class Camera:

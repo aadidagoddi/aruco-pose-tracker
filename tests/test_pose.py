@@ -41,17 +41,43 @@ def test_detects_generated_marker():
     assert marker_id in ids.flatten(), f"Expected ID {marker_id} in {ids.flatten()}"
 
 
-def test_pose_stub_raises():
-    """The Phase 2 pose function should clearly signal it's not implemented."""
+def test_object_points_shape_and_centering():
+    """The marker's 3D corner template should be 4x3, centered, in the z=0 plane."""
+    from src.pose import marker_object_points
+    pts = marker_object_points(0.1)
+    assert pts.shape == (4, 3)
+    assert np.allclose(pts[:, 2], 0.0), "Marker must lie in its z=0 plane."
+    # Centered at origin -> corner coordinates sum to zero.
+    assert np.allclose(pts.sum(axis=0), [0, 0, 0])
+
+
+def test_estimate_pose_on_generated_marker():
+    """A fronto-parallel synthetic marker should give a positive depth (z>0)."""
+    from src.camera import default_camera_matrix
     from src.pose import estimate_pose
-    try:
-        estimate_pose()
-    except NotImplementedError:
-        return
-    raise AssertionError("estimate_pose() should raise NotImplementedError in Phase 1.")
+
+    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+    marker = cv2.aruco.generateImageMarker(dictionary, 3, 400)
+    marker = cv2.copyMakeBorder(marker, 50, 50, 50, 50,
+                                cv2.BORDER_CONSTANT, value=255)
+    frame = cv2.cvtColor(marker, cv2.COLOR_GRAY2BGR)
+
+    detector = ArucoDetector("4X4_50")
+    corners, ids = detector.detect(frame)
+    assert ids is not None
+
+    h, w = frame.shape[:2]
+    camera_matrix, dist_coeffs = default_camera_matrix(w, h)
+    poses = estimate_pose(corners, 0.05, camera_matrix, dist_coeffs)
+
+    assert len(poses) == len(corners)
+    rvec, tvec = poses[0]
+    assert rvec is not None and tvec is not None
+    assert float(tvec.ravel()[2]) > 0, "Marker should be in front of the camera (z>0)."
 
 
 if __name__ == "__main__":
     test_detects_generated_marker()
-    test_pose_stub_raises()
-    print("[ok] all Phase 1 self-tests passed.")
+    test_object_points_shape_and_centering()
+    test_estimate_pose_on_generated_marker()
+    print("[ok] all Phase 1+2 self-tests passed.")

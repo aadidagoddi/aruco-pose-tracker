@@ -12,9 +12,13 @@ visualization and a foundation for marker-based world tracking in AR systems.
 
 ## Status
 
-**Phase 1 — basic detection.** Capture the webcam, detect ArUco markers, draw
-their outlines and IDs on the live feed. Pose estimation (Phase 2), 3D scene
-visualization (Phase 3), and polish/recording (Phase 4) come later.
+- **Phase 1 — basic detection** ✅ — capture the webcam, detect ArUco markers,
+  draw their outlines and IDs.
+- **Phase 2 — pose estimation** ✅ — estimate each marker's 3D pose with
+  `solvePnP` and draw an X/Y/Z axis + distance on it. Camera calibration via a
+  chessboard (`calibrate_camera.py`), or an approximate default.
+- **Phase 3 — 3D scene visualization** ⬜ — next.
+- **Phase 4 — polish / recording** ⬜.
 
 ## Requirements
 
@@ -50,36 +54,51 @@ py -3.14 markers/generate_markers.py
 This writes `markers/marker_4X4_50_id00.png` … `id03.png`. Print one, or just
 open it on your phone / a second screen.
 
-## Run (Phase 1)
+## Run
 
 ```powershell
-py -3.14 main.py                 # default webcam (index 0)
-py -3.14 main.py --camera 1      # use the second camera
-py -3.14 main.py --dict 5X5_50   # use a different marker dictionary
+py -3.14 main.py                          # default webcam, approximate calibration
+py -3.14 main.py --camera 1               # use the second camera
+py -3.14 main.py --dict 5X5_50            # different marker dictionary
+py -3.14 main.py --marker-size 0.05       # real marker side length in METERS
+py -3.14 main.py --calibration calibration.yaml   # use a proper calibration
 ```
 
-Point the camera at a marker — you should see a green outline and the marker's ID
-number, plus an FPS readout. Press **`q`** or **ESC** to quit.
+Point the camera at a marker — you should see a green outline, the marker's ID,
+an FPS readout, **plus a red/green/blue 3D axis on the marker and its distance in
+meters**. Press **`q`** or **ESC** to quit.
 
-> `--calibration` and `--record` are accepted but not yet implemented (Phase 2 /
-> Phase 4).
+> **Distances are only accurate if** (a) `--marker-size` matches your printed
+> marker's real side length, and (b) you've calibrated the camera (otherwise an
+> approximate calibration is used). See below.
+
+## Calibrate the camera (optional, for accurate distances)
+
+```powershell
+py -3.14 calibrate_camera.py        # capture chessboard views -> calibration.yaml
+```
+
+Full instructions in [docs/calibration.md](docs/calibration.md).
+
+> `--record` is accepted but not yet implemented (Phase 4).
 
 ## Project layout
 
 ```
-main.py                 # entry point — Phase 1 capture -> detect -> draw loop
+main.py                 # entry point — capture -> detect -> pose -> draw loop
+calibrate_camera.py     # chessboard calibration -> calibration.yaml
 src/
-  camera.py             # webcam capture wrapper
+  camera.py             # webcam capture + calibration load/save/default
   detection.py          # ArUco detection (modern OpenCV 4.7+ API)
-  pose.py               # pose estimation        (Phase 2 stub)
+  pose.py               # pose estimation (solvePnP) + axis drawing
   visualization.py      # 3D scene display        (Phase 3 stub)
 markers/
   generate_markers.py   # writes printable marker PNGs
 docs/
-  theory.md             # how detection / pose estimation work
-  calibration.md        # why & how to calibrate the camera (Phase 2)
+  theory.md             # how detection / pose estimation work (incl. the math)
+  calibration.md        # why & how to calibrate the camera
 tests/
-  test_pose.py          # Phase 1: detection self-test (no webcam needed)
+  test_pose.py          # detection + pose self-tests (no webcam needed)
 ```
 
 ## Quick test without a webcam

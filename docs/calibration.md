@@ -1,8 +1,5 @@
 # Camera calibration
 
-> Placeholder — fleshed out in Phase 2. Phase 1 (detection only) does **not**
-> need calibration.
-
 ## Why calibration is needed
 
 Detection finds marker corners in pixels. To turn pixels into a real 3D pose we
@@ -17,13 +14,35 @@ That mapping is captured by two things:
 Without these, `solvePnP` can't produce a metrically correct pose — distances and
 angles would be wrong.
 
-## Planned approach (Phase 2)
+## Two ways to get intrinsics
 
-1. **Quick start:** use a reasonable default/approximate intrinsic matrix derived
-   from the frame resolution and an assumed field of view, with zero distortion.
-   Good enough to see pose axes appear and move sensibly.
-2. **Proper calibration:** print an OpenCV chessboard, capture ~15–20 photos at
-   varied angles, and run `cv2.calibrateCamera` to estimate intrinsics +
-   distortion. Save the result to a YAML file and load it via `--calibration`.
+1. **Quick start (default):** if you run `main.py` without `--calibration`, it
+   derives an approximate matrix from the frame size (`default_camera_matrix` in
+   [../src/camera.py](../src/camera.py)) with zero distortion. Pose axes appear
+   and move sensibly, but absolute distances may be off by tens of percent.
+2. **Proper calibration:** run the included chessboard procedure once, then pass
+   the saved file with `--calibration`.
 
-Step-by-step instructions and the calibration script will be added here in Phase 2.
+## Proper calibration — step by step
+
+1. **Print a chessboard.** Search "OpenCV chessboard 9x6" (9×6 *inner* corners =
+   a 10×7-square board). Print it and tape it to something rigid and flat.
+2. **Measure one square** with a ruler, in meters, and set `SQUARE_SIZE` near the
+   top of [../calibrate_camera.py](../calibrate_camera.py). (If your board isn't
+   9×6 inner corners, also update `CHESSBOARD`.)
+3. **Capture views:**
+   ```powershell
+   py -3.14 calibrate_camera.py
+   ```
+   Hold the board so the whole grid is visible; when its corners light up press
+   **SPACE** to capture. Grab ~15–20 views from varied angles, tilts, and
+   distances (corners, edges, near, far). Press **`c`** to calibrate + save.
+4. **Result:** writes `calibration.yaml` and prints an **RMS reprojection error**
+   in pixels — under ~1.0 is good. Then run:
+   ```powershell
+   py -3.14 main.py --calibration calibration.yaml --marker-size 0.05
+   ```
+
+The file stores `camera_matrix` and `dist_coeffs` via OpenCV's `FileStorage`
+(see `save_calibration` / `load_calibration` in
+[../src/camera.py](../src/camera.py)).

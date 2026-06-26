@@ -37,18 +37,73 @@ The output we care about per marker:
 
 Those four corners are the entire input to pose estimation.
 
-## Phase 2 — pose estimation (planned)
+## Phase 2 — pose estimation
 
 The four corners give us 2D image points. We also know the marker's real-world
 geometry: a square of known side length lying flat, whose four corners have fixed
-3D coordinates in the marker's own frame (e.g. `(±s/2, ±s/2, 0)`).
+3D coordinates in the marker's own frame, centered at the origin:
 
-Recovering the marker's position and orientation is the **Perspective-n-Point
-(PnP)** problem: find the rotation `rvec` and translation `tvec` that project the
-known 3D corner points onto the observed 2D image points, given the camera's
-intrinsic parameters. We'll solve it with `cv2.solvePnP`.
+```
+top-left  (-s/2, +s/2, 0)     top-right (+s/2, +s/2, 0)
+bot-left  (-s/2, -s/2, 0)     bot-right (+s/2, -s/2, 0)
+```
 
-This requires **camera calibration** (the intrinsic matrix and lens distortion)
-— see [calibration.md](calibration.md). The full derivation (pinhole camera
-model, the projection equation, why calibration matters) will be written here in
-Phase 2.
+(see `marker_object_points` in [../src/pose.py](../src/pose.py); the order must
+match the clockwise corner order ArUco returns.)
+
+### The pinhole camera model
+
+A 3D point `X = (X, Y, Z)` in the camera frame projects to a pixel `(u, v)` by:
+
+```
+       [u]       [fx  0  cx] [X]
+   s · [v]   =   [ 0 fy  cy] [Y]      i.e.   s·x = K · X
+       [1]       [ 0  0   1] [Z]
+```
+
+`K` is the **camera (intrinsic) matrix**: `fx, fy` are focal lengths in pixels,
+`(cx, cy)` is the principal point (≈ image center). `s` is the unknown depth
+scale. Real lenses also bend rays (**distortion**), modeled by extra
+coefficients that `K` alone doesn't capture.
+
+### Perspective-n-Point (PnP)
+
+A marker seen by the camera is first rotated/translated from its own frame into
+the camera frame by an unknown pose `(R, t)`:
+
+```
+   X_camera = R · X_marker + t
+```
+
+So the full projection of a known marker corner is `s·x = K · (R·X_marker + t)`.
+We know `K` (from calibration), `X_marker` (the template above), and the observed
+`x` (detected pixels). **PnP** solves for the pose `(R, t)` that best reprojects
+all four corners onto their observed pixels. We call `cv2.solvePnP` with the
+`SOLVEPNP_IPPE_SQUARE` flag, which is purpose-built for a planar square.
+
+Outputs:
+- **`tvec`** = `t`, the marker center's position in the camera frame. `tvec[2]`
+  is the depth (distance in front of the camera), in the same units as the
+  marker side length you pass in.
+- **`rvec`** = `R` as a compact Rodrigues axis-angle vector (`cv2.Rodrigues`
+  turns it into a 3×3 matrix).
+
+We then draw the pose with `cv2.drawFrameAxes` (red = X, green = Y, blue = Z out
+of the marker face).
+
+### Why calibration matters
+
+The pose math assumes `K` and the distortion are correct. With a wrong `K` the
+*shape* of the pose is still plausible but absolute **distances are off** — which
+is exactly the trade-off between the approximate default and a real calibration.
+See [calibration.md](calibration.md).
+
+### Limitations to be aware of
+
+- **Planar ambiguity:** a small, nearly fronto-parallel square has two poses that
+  project almost identically, so orientation can "flip" frame to frame. Bigger
+  markers / steeper viewing angles reduce this.
+- **Scale = your input:** `tvec` is only metric if `--marker-size` matches the
+  real printed size.
+- **Depth is the least certain axis:** distance (z) is noisier than the in-image
+  x/y position.
